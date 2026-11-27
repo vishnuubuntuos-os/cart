@@ -1,35 +1,29 @@
 # Lakrish Mart
 
-Django e-commerce and admin platform.
+Django e-commerce and admin platform for a multi-tier grocery supply chain.
 
 ## GitHub Publishing Notes
 
 - Do not commit secrets: `.env` is ignored by `.gitignore`.
-- Local artifacts such as `venv/`, `.venv/`, `db.sqlite3`, and generated media are ignored.
+- Local artifacts such as `venv/`, `.venv/`, `db.sqlite3`, generated media, and
+  the `_backup/` folder are all gitignored.
 - Use `.env.example` as the template for environment variables.
 
-## Local Run (Windows)
+## Local Run (Linux)
 
-This project can run with `uv` (recommended) without relying on a global Python install.
+```bash
+# Create virtual environment (one-time)
+python3 -m venv venv
+source venv/bin/activate
 
-```powershell
-# install uv (one-time)
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-$env:Path = "C:\Users\$env:USERNAME\.local\bin;$env:Path"
+# Install dependencies
+pip install -r requirements.txt
 
-# create environment
-uv python install 3.11
-uv venv --python 3.11 --seed venv
+# Create database
+python3 manage.py migrate
 
-# install dependencies
-venv\Scripts\python.exe -m pip install -r requirements.txt
-
-# create database
-venv\Scripts\python.exe manage.py migrate
-
-# run server
-$env:DEBUG = "True"  # Force local HTTP mode even if the shell has DEBUG=release.
-venv\Scripts\python.exe manage.py runserver 127.0.0.1:8888
+# Run server
+DEBUG=True python3 manage.py runserver 127.0.0.1:8888
 ```
 
 Open: http://127.0.0.1:8888/
@@ -41,4 +35,28 @@ Copy `.env.example` to `.env` and fill values:
 - `SECRET_KEY`
 - `DEBUG`
 - `ALLOWED_HOSTS`
-- `DATABASE_URL` (optional for PostgreSQL)
+- `DATABASE_URL` (optional, for PostgreSQL in production)
+
+## Dev credentials (local DB only — never use in production)
+
+- Admin: `9000000005` / `admin123`
+- Supplier: `9100000010` (Green Farms Organics)
+- Stockist: `9000000004`
+- Distributor (wholesale): `9710000004` (Coimbatore Wholesale)
+- Marketplace (shop): `9100000020` (Anna Nagar Organics)
+- Customer: `9100000033`
+
+## Key commands
+
+```bash
+python3 manage.py check                   # Django system health check
+python3 manage.py makemigrations --check  # Check for missing migrations
+python3 manage.py test                    # Run full test suite
+python3 manage.py auto_restock            # Trigger auto-restock (add to cron)
+python3 backup.py                         # Create a full project backup zip
+```
+
+## Project knowledge base
+
+The `kb/` folder has detailed articles on every part of the system.
+Start with `kb/README.md`.

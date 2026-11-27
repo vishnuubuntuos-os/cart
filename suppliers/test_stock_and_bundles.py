@@ -1,4 +1,4 @@
-﻿"""Regression tests: supplier bundle saves and conflict-safe stock saves."""
+"""Regression tests: supplier bundle saves and conflict-safe stock saves."""
 import json
 
 from django.test import TestCase

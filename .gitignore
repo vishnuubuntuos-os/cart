@@ -16,6 +16,11 @@ env/
 winvenv/
 runvenv/
 
+# Windows-specific (project moved to Linux)
+*.ps1
+*.bat
+push.ps1
+
 # Django
 db.sqlite3
 db.sqlite3.bak-*
@@ -48,3 +53,11 @@ build/
 
 # Logs
 *.log
+server.err
+server.log
+
+# Generated exports
+*.xlsx
+
+# Local backup folder (never commit these)
+_backup/
