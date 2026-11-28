@@ -51,3 +51,31 @@ def role_required(
         return wrapper
 
     return decorator
+
+
+# ── Convenience single-role decorators ───────────────────────────────────────
+# Simple role gates with no extra profile logic live here.
+# Gates that need profile checks (supplier status, distributor global-pricing
+# gate) live in their own app's views.py but are re-exported here so callers
+# have one consistent import location: accounts.decorators.
+
+admin_required     = role_required('admin',     set_active_role='admin',     allow_superuser=True)
+stockist_required  = role_required('stockist',  set_active_role='stockist')
+wholesaler_required = role_required('wholesaler', set_active_role='wholesaler')
+customer_required  = role_required('customer',  set_active_role='customer')
+
+
+def supplier_required(view_func):
+    """Gate: supplier role + approved status.
+    Re-exported from suppliers.views — import from here, not from there.
+    """
+    from suppliers.views import supplier_required as _sr
+    return _sr(view_func)
+
+
+def distributor_required(view_func):
+    """Gate: distributor (Marketplace/shop) role + active status + global pricing.
+    Re-exported from distributors.views — import from here, not from there.
+    """
+    from distributors.views import distributor_required as _dr
+    return _dr(view_func)
