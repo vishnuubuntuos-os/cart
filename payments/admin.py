@@ -1,13 +1,9 @@
 from django.contrib import admin
-from .models import Payment, Commission, PaymentLedgerEntry, RoleSettlement
+from .models import Payment, PaymentLedgerEntry, RoleSettlement
 
 @admin.register(Payment)
 class PaymentAdmin(admin.ModelAdmin):
     list_display = ['order', 'amount', 'payment_method', 'status', 'transaction_reference', 'paid_at']
-
-@admin.register(Commission)
-class CommissionAdmin(admin.ModelAdmin):
-    list_display = ['supplier', 'commission_rate', 'amount']
 
 
 @admin.register(PaymentLedgerEntry)

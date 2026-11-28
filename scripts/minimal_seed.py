@@ -22,7 +22,7 @@ from accounts.models import User
 from suppliers.models import Supplier
 from products.models import Product, ProductVariant, Category, VariantPriceHistory
 from orders.models import Order, OrderItem
-from payments.models import Payment, Commission
+from payments.models import Payment
 from distributors.models import Distributor, DistributorProduct, DistributorVariantPrice
 from delivery.models import Delivery
 

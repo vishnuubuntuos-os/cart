@@ -284,16 +284,7 @@ class RoleSettlement(models.Model):
         return ''
 
 
-class Commission(models.Model):
-    supplier = models.ForeignKey(Supplier, on_delete=models.CASCADE, related_name='commissions')
-    order_item = models.ForeignKey(OrderItem, on_delete=models.CASCADE, related_name='commission')
-    rule_type = models.CharField(max_length=20, default='supplier_default')
-    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=0, validators=[MinValueValidator(0), MaxValueValidator(100)])
-    fixed_amount = models.DecimalField(max_digits=8, decimal_places=2, default=0, validators=[MinValueValidator(0)])
-    amount = models.DecimalField(max_digits=10, decimal_places=2, validators=[MinValueValidator(0)])
 
-    def __str__(self):
-        return f'Commission for {self.supplier.company_name} — ₹{self.amount}'
 
 
 def get_order_ledger_status(order):

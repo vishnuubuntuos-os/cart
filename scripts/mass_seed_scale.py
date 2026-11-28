@@ -22,7 +22,7 @@ from accounts.models import User
 from suppliers.models import Supplier
 from products.models import Product, ProductVariant, Category, VariantPriceHistory
 from orders.models import Order, OrderItem
-from payments.models import Payment, Commission
+from payments.models import Payment
 from distributors.models import Distributor, DistributorProduct, DistributorVariantPrice
 from delivery.models import Delivery
 
@@ -184,13 +184,7 @@ for i in range(1000):
             quantity=qty, price=dvp.selling_price, base_price=dvp.base_price, mrp=dvp.variant.mrp
         )
         if status == 'delivered':
-            # Commission snapshot — use global 10% rate as a default since
-            # commission_rate field was removed from Supplier.
-            rate = Decimal('10.00')
-            Commission.objects.create(
-                supplier=dvp.variant.product.supplier, order_item=oi,
-                rule_type='default', commission_rate=rate, amount=round(oi.base_subtotal() * rate / 100, 2)
-            )
+            pass  # Commission snapshot removed — CommissionRule + resolve_commission() is the active system
 
     pay_status = 'paid' if status == 'delivered' else 'pending'
     Payment.objects.create(order=order, amount=total, payment_method='cod', status=pay_status)
