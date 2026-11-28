@@ -23,4 +23,8 @@ urlpatterns = [
     path('addresses/delete/<int:pk>/', views.delete_address, name='delete_address'),
     path('rewards/', views.my_rewards, name='my_rewards'),
     path('pincode/<str:pincode>/', views.pincode_lookup, name='pincode_lookup'),
+    # Google OAuth sign-in (customers only)
+    path('google/start/', views.google_login_start, name='google_start'),
+    path('google/callback/', views.google_login_callback, name='google_callback'),
+    path('google/complete/', views.google_complete_signup, name='google_complete'),
 ]

@@ -24,4 +24,5 @@ def ui_config(request):
         'env_mode': getattr(settings, 'DB_MODE', 'prod'),
         'env_label': getattr(settings, 'ENV_LABEL', 'PROD'),
         'show_env_ribbon': getattr(settings, 'SHOW_ENV_RIBBON', True),
+        'google_signin_enabled': getattr(settings, 'GOOGLE_SIGNIN_ENABLED', False),
     }
