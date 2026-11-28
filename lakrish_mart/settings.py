@@ -350,13 +350,6 @@ if not DEBUG and _is_runserver:
         CSRF_COOKIE_SECURE = False
 
 
-# ── Google OAuth sign-in ──────────────────────────────────────────────────────
-# Credentials come from .env — never hardcode.
-# Template context: use {% if GOOGLE_SIGNIN_ENABLED %} to show/hide the button.
-GOOGLE_CLIENT_ID     = os.environ.get('GOOGLE_CLIENT_ID', '').strip()
-GOOGLE_CLIENT_SECRET = os.environ.get('GOOGLE_CLIENT_SECRET', '').strip()
-GOOGLE_SIGNIN_ENABLED = bool(GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET)
-
 # ── Test-run tweaks ───────────────────────────────────────────────────────────, which is right for real passwords and wrong for a
 # suite that creates dozens of accounts per test. Swapped only while running
 # tests — never in dev or production.
