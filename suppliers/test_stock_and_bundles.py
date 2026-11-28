@@ -261,12 +261,12 @@ class DownstreamTotalUnitTests(TestCase):
         StockistInventory.objects.create(stockist=self.world.stockist, variant=self.large, quantity=1)
 
     def test_total_is_in_grams_not_mixed_pack_counts(self):
-        from products.stock_units import attach_downstream_base_totals
+        from products.stock_base_totals import attach_downstream_base_totals
         attach_downstream_base_totals([self.product])
         self.assertEqual(self.product.ds_stockist_base, 2 * 500 + 1 * 1000)
 
     def test_label_is_human_readable(self):
-        from products.stock_units import format_base_units
+        from products.stock_base_totals import format_base_units
         self.assertEqual(format_base_units(2000, 'g'), '2 kg')
         self.assertEqual(format_base_units(750, 'g'), '750 g')
         self.assertEqual(format_base_units(1500, 'ml'), '1.5 L')

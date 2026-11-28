@@ -749,7 +749,7 @@ def product_list(request):
     mrp_filter = request.GET.get('mrp', '')
     unit_filter = request.GET.get('unit', '')
     
-    from products.stock_unit import annotate_min_active_pack, effective_stock_unit, effective_unit_q
+    from products.stock_filter import annotate_min_active_pack, effective_stock_unit, effective_unit_q
     products = annotate_min_active_pack(
         Product.objects.filter(supplier=supplier, is_deleted=False)
     ).prefetch_related('variants').order_by('-created_at')
@@ -1279,7 +1279,7 @@ def _stock_filter_context(supplier, params):
 
     Returns (products, context). ``products`` is the matching product queryset.
     """
-    from products.stock_unit import annotate_min_active_pack, effective_stock_unit, effective_unit_q
+    from products.stock_filter import annotate_min_active_pack, effective_stock_unit, effective_unit_q
 
     f = {k: params.get(k, '') for k in STOCK_FILTER_FIELDS}
     base = Product.objects.filter(supplier=supplier, is_deleted=False)
@@ -1640,7 +1640,7 @@ def stock_manage(request):
 
     # Totals in grams or ml when every pack has a size, so packs of different
     # sizes add up correctly. Otherwise fall back to a plain pack count.
-    from products.stock_units import attach_downstream_base_totals, format_base_units
+    from products.stock_base_totals import attach_downstream_base_totals, format_base_units
     attach_downstream_base_totals(_ds_products)
     for ctx in products_ctx:
         pp = ctx['product']
