@@ -19,6 +19,7 @@ Rule of thumb: **PROJECT_NOTES.md** = the diary (append-only history).
 
 ## Articles
 
+0. [00 — AI Context](00-ai-context.md) — **read this first if you are an AI tool** (Kiro, Claude Code, Cursor, Copilot). Contains the naming map, core rules, conventions and price pipeline in one place.
 1. [01 — Project Overview](01-project-overview.md) — what the product is, tech stack, how to run it.
 2. [02 — Domain Model & Roles](02-domain-model-and-roles.md) — the supply chain, the 6 roles, naming map.
 3. [03 — Apps & Architecture](03-apps-and-architecture.md) — Django apps, URLs, data policies.
