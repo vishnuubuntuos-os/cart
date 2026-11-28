@@ -1,19 +1,21 @@
 #!/usr/bin/env python3
 """
-Back up this entire project into a single timestamped .zip.
+Back up the entire project into a single timestamped .zip and log every
+backup to BACKUP_LOG.md in the backup folder.
 
-    python backup.py --keep-running  # zip without stopping the server (default)
-    python backup.py --stop-server   # stop matching project server first (Linux only)
-    python backup.py -o /media/usb   # write the zip somewhere else
-    python backup.py --list          # just list existing backups
+    python backup.py                # zip without stopping the server (default)
+    python backup.py --stop-server  # stop matching project server first (Linux only)
+    python backup.py -o /media/usb  # write the zip somewhere else
+    python backup.py --list         # list existing backups
 
-The backup is a FULL copy meant for restoring, not a git export — so it
-deliberately includes db.sqlite3, media/, logs/ and .env. Only regenerable
-junk (__pycache__, *.pyc, venv/, .git/, staticfiles/) is left out.
+The backup is a FULL copy meant for restoring — it includes db.sqlite3,
+media/, logs/ and .env. Only regenerable junk (__pycache__, *.pyc, venv/,
+.git/, staticfiles/) is left out.
 
-Nothing is ever deleted: old backups are kept and simply listed at the end.
+After every successful backup, one line is appended to BACKUP_LOG.md in the
+backup folder so you always know what each zip contains and what changed.
 
-Stdlib only — no pip install, works on the dev laptop and on the server.
+Stdlib only — no pip install required.
 """
 import argparse
 import os
@@ -31,19 +33,15 @@ PROJECT_NAME = PROJECT_DIR.name
 DEFAULT_OUT_DIR = PROJECT_DIR.parent / f'{PROJECT_NAME}-backups'
 SERVER_PORT = 8888
 
-# Directories skipped wherever they appear in the tree.
 SKIP_DIRS = {
     '__pycache__', '.git', '.hg', '.svn',
     'venv', 'env', '.venv', 'runvenv', 'winvenv', 'node_modules',
     '.mypy_cache', '.pytest_cache', '.ruff_cache', '.tox',
     'staticfiles', '.idea', '.vscode', '.kiro',
 }
-# Filename patterns skipped (matched with Path.match).
 SKIP_FILE_PATTERNS = ('*.pyc', '*.pyo', '*.swp', '*.swo', '*~',
                       '.DS_Store', 'Thumbs.db', '*.sqlite3-journal')
 
-# A running process is "our server" if its command line contains all the
-# words of any one of these groups.
 SERVER_SIGNATURES = (
     ('manage.py', 'runserver'),
     ('gunicorn', 'lakrish_mart'),
@@ -52,11 +50,152 @@ SERVER_SIGNATURES = (
 )
 
 
-# --------------------------------------------------------------------------
-# stopping the server
-# --------------------------------------------------------------------------
+# ── git helpers ───────────────────────────────────────────────────────────────
+
+def _git(*args):
+    """Run a git command and return stdout, or '' on failure."""
+    try:
+        result = subprocess.run(
+            ['git', '-C', str(PROJECT_DIR)] + list(args),
+            capture_output=True, text=True, timeout=15
+        )
+        return result.stdout.strip()
+    except Exception:
+        return ''
+
+
+def git_commit_hash():
+    return _git('rev-parse', '--short', 'HEAD') or 'unknown'
+
+
+def git_commit_subject():
+    return _git('log', '-1', '--format=%s') or 'unknown'
+
+
+def git_branch():
+    return _git('rev-parse', '--abbrev-ref', 'HEAD') or 'unknown'
+
+
+def git_status_summary():
+    """'clean' if nothing uncommitted, else 'N uncommitted change(s)'."""
+    status = _git('status', '--porcelain')
+    if not status:
+        return 'clean'
+    lines = [l for l in status.splitlines() if l.strip()]
+    return f'{len(lines)} uncommitted change(s)'
+
+
+def git_log_since(since_hash):
+    """One-line git log from since_hash to HEAD. Empty if no previous backup."""
+    if not since_hash or since_hash == 'unknown':
+        return []
+    log = _git('log', f'{since_hash}..HEAD', '--oneline', '--no-merges')
+    return [l.strip() for l in log.splitlines() if l.strip()]
+
+
+def git_uncommitted_files():
+    """List of uncommitted file paths (max 20)."""
+    status = _git('status', '--porcelain')
+    if not status:
+        return []
+    files = []
+    for line in status.splitlines():
+        line = line.strip()
+        if line:
+            files.append(line)
+    return files[:20]
+
+
+# ── read/write the log ────────────────────────────────────────────────────────
+
+LOG_FILE = 'BACKUP_LOG.md'
+
+
+def _last_backup_hash(log_path: Path):
+    """Read the git hash from the most recent entry in BACKUP_LOG.md."""
+    if not log_path.exists():
+        return None
+    for line in reversed(log_path.read_text(encoding='utf-8').splitlines()):
+        if line.startswith('- **Git commit:**'):
+            # Line format: - **Git commit:** `abc1234` — subject
+            part = line.split('`')
+            if len(part) >= 2:
+                return part[1].strip()
+    return None
+
+
+def write_log_entry(out_dir: Path, zip_name: str, file_count: int,
+                    zip_size_bytes: int, raw_bytes: int):
+    """Append one entry to BACKUP_LOG.md."""
+    log_path = out_dir / LOG_FILE
+    now = datetime.now()
+    commit = git_commit_hash()
+    subject = git_commit_subject()
+    branch = git_branch()
+    status = git_status_summary()
+
+    # What changed since the previous backup
+    prev_hash = _last_backup_hash(log_path)
+    changes = git_log_since(prev_hash)
+    uncommitted = git_uncommitted_files() if status != 'clean' else []
+
+    def human(n):
+        for unit in ('B', 'KB', 'MB', 'GB'):
+            if n < 1024 or unit == 'GB':
+                return f'{n:.0f} {unit}' if unit == 'B' else f'{n:.1f} {unit}'
+            n /= 1024
+
+    lines = []
+
+    # First backup: write the header
+    if not log_path.exists():
+        lines += [
+            f'# Backup Log — {PROJECT_NAME}',
+            '',
+            'One entry per backup, newest at the bottom. '
+            'Each entry records what git commit the backup captured '
+            'and what changed since the previous backup.',
+            '',
+            '---',
+            '',
+        ]
+
+    lines += [
+        f'## {now.strftime("%Y-%m-%d %H:%M:%S")} — `{zip_name}`',
+        '',
+        f'- **File:** `{zip_name}`',
+        f'- **Size:** {human(zip_size_bytes)} ({human(raw_bytes)} uncompressed, '
+        f'{file_count} files)',
+        f'- **Git commit:** `{commit}` — {subject}',
+        f'- **Branch:** `{branch}`',
+        f'- **Working tree:** {status}',
+    ]
+
+    if changes:
+        lines.append(f'- **Commits since last backup ({len(changes)}):**')
+        for c in changes:
+            lines.append(f'  - {c}')
+    elif prev_hash:
+        lines.append('- **Commits since last backup:** none (same commit as previous backup)')
+    else:
+        lines.append('- **Commits since last backup:** first backup — full project captured')
+
+    if uncommitted:
+        lines.append(f'- **Uncommitted files ({len(uncommitted)}):**')
+        for f in uncommitted:
+            lines.append(f'  - `{f}`')
+
+    lines += ['', '---', '']
+
+    with open(log_path, 'a', encoding='utf-8') as fh:
+        fh.write('\n'.join(lines) + '\n')
+
+    return log_path
+
+
+# ── server stop ───────────────────────────────────────────────────────────────
+
 def _iter_processes():
-    """Yield (pid, cmdline, cwd) for every process we can read. Linux /proc."""
     proc = Path('/proc')
     if not proc.is_dir():
         return
@@ -79,7 +218,6 @@ def _iter_processes():
 
 
 def find_server_pids():
-    """PIDs of dev/prod servers belonging to THIS project directory."""
     me = os.getpid()
     found = []
     for pid, cmdline, cwd in _iter_processes():
@@ -87,7 +225,6 @@ def find_server_pids():
             continue
         if not any(all(word in cmdline for word in sig) for sig in SERVER_SIGNATURES):
             continue
-        # Only ours: either it runs from this directory, or it names this path.
         if cwd == str(PROJECT_DIR) or str(PROJECT_DIR) in cmdline:
             found.append((pid, cmdline))
     return found
@@ -110,30 +247,25 @@ def _alive(pid):
 
 
 def stop_server():
-    """Ask every server process to quit, then insist. Returns what was stopped."""
     targets = find_server_pids()
     if not targets:
         if port_in_use(SERVER_PORT):
-            print(f'  ! something is still listening on port {SERVER_PORT}, '
+            print(f'  ! something is still listening on port {SERVER_PORT} '
                   f'but it is not this project — leaving it alone')
         else:
             print('  server not running')
         return []
-
     for pid, cmdline in targets:
         print(f'  stopping pid {pid}: {cmdline[:70]}')
         try:
             os.kill(pid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError) as exc:
             print(f'    could not signal pid {pid}: {exc}')
-
-    # Give them 5s to shut down cleanly, then force it.
     deadline = time.time() + 5
     while time.time() < deadline:
         if not any(_alive(pid) for pid, _ in targets):
             break
         time.sleep(0.2)
-
     for pid, _ in targets:
         if _alive(pid):
             print(f'    pid {pid} ignored SIGTERM — sending SIGKILL')
@@ -141,7 +273,6 @@ def stop_server():
                 os.kill(pid, signal.SIGKILL)
             except (ProcessLookupError, PermissionError):
                 pass
-
     time.sleep(0.3)
     if port_in_use(SERVER_PORT):
         print(f'  ! port {SERVER_PORT} is still busy')
@@ -150,11 +281,9 @@ def stop_server():
     return targets
 
 
-# --------------------------------------------------------------------------
-# checkpointing sqlite so the copy inside the zip is consistent
-# --------------------------------------------------------------------------
+# ── sqlite checkpoint ─────────────────────────────────────────────────────────
+
 def checkpoint_sqlite():
-    """Fold any -wal file back into db.sqlite3 so the zipped copy is complete."""
     db = PROJECT_DIR / 'db.sqlite3'
     if not db.exists():
         return
@@ -164,23 +293,20 @@ def checkpoint_sqlite():
         conn.execute('PRAGMA wal_checkpoint(TRUNCATE);')
         conn.close()
         print('  database checkpointed')
-    except Exception as exc:            # a locked/absent db must not stop a backup
+    except Exception as exc:
         print(f'  ! could not checkpoint database ({exc}) — zipping as-is')
 
 
-# --------------------------------------------------------------------------
-# zipping
-# --------------------------------------------------------------------------
+# ── zip ───────────────────────────────────────────────────────────────────────
+
 def should_skip_file(path: Path):
     return any(path.match(pattern) for pattern in SKIP_FILE_PATTERNS)
 
 
 def collect_files(out_dir: Path):
-    """Every file to archive, as (absolute path, path relative to project)."""
     files = []
     for root, dirnames, filenames in os.walk(PROJECT_DIR):
         root_path = Path(root)
-        # Prune skipped directories and never descend into the backup folder.
         dirnames[:] = [
             d for d in dirnames
             if d not in SKIP_DIRS and (root_path / d).resolve() != out_dir
@@ -206,14 +332,11 @@ def make_zip(out_dir: Path):
     stamp = datetime.now().strftime('%Y-%m-%d_%H%M%S')
     label = f'{PROJECT_NAME}_{stamp}'
     zip_path = out_dir / f'{label}.zip'
-
     files = collect_files(out_dir.resolve())
     raw_bytes = sum(f.stat().st_size for f, _ in files)
     print(f'  {len(files)} files, {human(raw_bytes)} uncompressed')
-
     with zipfile.ZipFile(zip_path, 'w', zipfile.ZIP_DEFLATED, compresslevel=6) as zf:
         for i, (full, rel) in enumerate(files, 1):
-            # Everything lands under one folder, so unzipping never litters.
             zf.write(full, arcname=str(Path(label) / rel))
             if i % 250 == 0:
                 print(f'    ...{i}/{len(files)}')
@@ -241,19 +364,23 @@ def list_backups(out_dir: Path):
     print(f'\nBackups in {out_dir}:')
     for path in zips:
         when = datetime.fromtimestamp(path.stat().st_mtime).strftime('%Y-%m-%d %H:%M')
-        print(f'  {path.name:<40} {human(path.stat().st_size):>10}   {when}')
+        print(f'  {path.name:<45} {human(path.stat().st_size):>10}   {when}')
     print(f'  ({len(zips)} total — nothing is auto-deleted)')
+    log_path = out_dir / LOG_FILE
+    if log_path.exists():
+        print(f'  Change log: {log_path}')
 
 
-# --------------------------------------------------------------------------
+# ── main ──────────────────────────────────────────────────────────────────────
+
 def main():
     parser = argparse.ArgumentParser(description='Zip this whole project for backup.')
     parser.add_argument('-o', '--out-dir', default=str(DEFAULT_OUT_DIR),
                         help=f'where to write the zip (default: {DEFAULT_OUT_DIR})')
     parser.add_argument('--stop-server', action='store_true',
-                        help='stop this project server before zipping (explicit; Linux /proc only)')
+                        help='stop this project server before zipping (Linux only)')
     parser.add_argument('--keep-running', action='store_true',
-                        help='legacy no-op; backups leave the server running by default')
+                        help='legacy no-op — server is left running by default')
     parser.add_argument('--list', action='store_true',
                         help='list existing backups and exit')
     args = parser.parse_args()
@@ -265,21 +392,23 @@ def main():
         return 0
 
     print(f'Backing up {PROJECT_DIR}')
+    print(f'  git: {git_branch()} @ {git_commit_hash()} — {git_commit_subject()}')
+    print(f'  working tree: {git_status_summary()}')
 
-    print('\n[1/4] Server')
+    print('\n[1/5] Server')
     if args.stop_server:
         stop_server()
     else:
-        print('  leaving the server running (default; use --stop-server for an offline backup)')
+        print('  leaving the server running (use --stop-server for an offline backup)')
 
-    print('\n[2/4] Database')
+    print('\n[2/5] Database')
     checkpoint_sqlite()
 
-    print('\n[3/4] Archiving')
+    print('\n[3/5] Archiving')
     started = time.time()
     zip_path, count, raw_bytes = make_zip(out_dir)
 
-    print('\n[4/4] Verifying')
+    print('\n[4/5] Verifying')
     problem = verify(zip_path, count)
     if problem:
         print(f'  ! {problem}')
@@ -289,13 +418,16 @@ def main():
     size = zip_path.stat().st_size
     saved = (1 - size / raw_bytes) * 100 if raw_bytes else 0
     print(f'  ok — {count} entries readable')
+
+    print('\n[5/5] Logging')
+    log_path = write_log_entry(out_dir, zip_path.name, count, size, raw_bytes)
+    print(f'  logged to {log_path}')
+
     print(f'\nDone in {time.time() - started:.1f}s')
     print(f'  {zip_path}')
     print(f'  {human(size)}  ({saved:.0f}% smaller than the {human(raw_bytes)} original)')
 
     list_backups(out_dir)
-    if args.stop_server:
-        print('\nRestart the server with:  venv\\Scripts\\python.exe manage.py runserver 0.0.0.0:8888')
     return 0
 
 
