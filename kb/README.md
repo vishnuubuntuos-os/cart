@@ -48,6 +48,7 @@ Structured reference for the project. Start here. Each article is under 80 lines
 | 20 | [20-management-commands.md](20-management-commands.md) | All management commands, cron setup |
 | 21 | [21-cart-and-checkout.md](21-cart-and-checkout.md) | DB cart, guest cart, floor in cart, checkout flow, partial shipment, order edits |
 | 22 | [22-accounts-and-auth.md](22-accounts-and-auth.md) | Login identifiers, decorators, password reset, `CustomerAddress`, soft-delete |
+| 23 | [23-known-structure-notes.md](23-known-structure-notes.md) | Known structural notes — transactions overlap, large views files, duplicate file names, what not to touch |
 
 ### Testing & Operations
 | # | File | Covers |
