@@ -1,64 +1,55 @@
 # 02 — Domain Model & Roles
 
-> Foundational rule (see `../DOMAIN_MODEL.md`): **the platform is
-> distributor-based.** Every storefront belongs to a shop; products only ever
-> appear inside a specific shop's context — never in a generic catalogue. A
-> logged-out public page therefore shows **no products** and leads with
-> Login / Sign up.
+> Core rule: **every storefront belongs to a shop.** Products only appear inside
+> a shop's context — after login or via invite link. No products on a public page.
 
-## The supply chain
+## Supply chain
 
 ```
-Supplier → Stockist → Distributor (wholesale) → Marketplace (shop) → Customer
+Supplier → Stockist → Wholesaler (UI: Distributor) → Distributor (UI: Marketplace/Shop) → Customer
 ```
 
-- **Supplier** — owns products, sets supplier price, holds source stock.
-- **Stockist** — optional processing/charges layer; holds inventory. Multiple
-  stockists exist, but each Distributor buys from exactly **one** stockist.
-- **Distributor (wholesale)** — a wholesale parent. One Distributor → many shops
-  (one-to-many). Adds a per-weight or per-quantity margin. Its MAIN job is to
-  find and create shops.
-- **Marketplace (shop)** — the customer-facing storefront. Shops are **isolated**
-  from each other (separate customers, stock, data). Adds its own margin.
-- **Customer** — self-registers; tied to one shop (via login or invite code).
+One Wholesaler → many Distributors. Shops are isolated — separate customers,
+stock, prices. No interconnection between shops under the same Wholesaler.
 
-## The 6 roles (and the critical naming map)
+## The naming map (most important thing in this codebase)
 
-The UI labels were renamed twice, but **code identifiers were never changed**.
-This mismatch is the single most important thing to know when reading the code.
-
-| Code role (`User.role`) | Django display | UI label shown to users | What it is |
+| `User.role` | Model | URL prefix | UI label |
 |---|---|---|---|
-| `admin` | Admin | Admin | The sole platform operator. "Admin is not a user." |
-| `supplier` | Supplier | Supplier | Product source. |
-| `stockist` | Stockist | Stockist | Processing/charges + inventory tier. |
-| `distributor` | Marketplace | **Marketplace** | The shop / storefront. |
-| `wholesaler` | Distributor | **Distributor** | The wholesale parent tier. |
-| `customer` | Customer | Customer | The shopper. |
+| `distributor` | `Distributor` | `/distributor/` | **Marketplace** (a shop) |
+| `wholesaler` | `Wholesaler` | `/wholesale/` | **Distributor** (wholesale parent) |
+| `supplier` | `Supplier` | `/supplier/` | Supplier |
+| `stockist` | `Stockist` | `/stockist/` | Stockist |
+| `admin` | — | `/admin-panel/` | Admin |
+| `customer` | — | — | Customer |
 
-**Watch out:**
-- Code `distributor` = UI **"Marketplace"** = a shop. (Was labelled "Enterprise"
-  until 2026-07-27, and plain "Distributor" before Stage 1.)
-- Code `wholesaler` = UI **"Distributor"** = the wholesale tier (model
-  `distributors.Wholesaler`, URLs under `/wholesale/`).
-- In code comments/docstrings the shared product pool is called the
-  **"shared catalogue"** (the word "marketplace" was freed up for the shop tier).
-
-Source of truth: `accounts/models.py` → `User.ROLE_CHOICES`.
+When someone says **"Distributor"** they mean `Wholesaler` (code). When they
+say **"Marketplace"** or **"shop"** they mean `Distributor` (code).
 
 ## Roles & joining rules
 
-- **Customer self-registers** — the default role for everyone.
-- **Supplier / Stockist / Distributor / Marketplace are granted by admin only.**
-- **One account = one role.** Multi-role was removed (Stage 4);
-  `has_multiple_roles()` is hard-coded `False`, the role switcher is gone, and an
-  account can never hold zero roles. A shop that also sells its own goods uses the
-  **Own Products** feature, not a second role (see [05 — Features](05-features.md)).
-- **Admin is not a customer** — profile / addresses / rewards / cart surfaces are
-  gated to customers only.
+- Customer self-registers. All other roles are granted by admin only.
+- **One account = one role.** `has_multiple_roles()` always `False`.
+  `User.set_roles([role])` keeps only the first entry.
+- Admin is not a customer — no cart, orders, addresses, or rewards.
 
-## Password-reset permissions
+## Login
 
-- Admin can reset any user's password and change their own in-app.
-- Customers cannot reset anyone else's password.
-- A Distributor can reset passwords only for **its own** shops.
+- Auth backend: `accounts.backends.CaseInsensitiveBackend`
+- Accepts username, email, or phone (10-digit, 91+10, +91+10)
+- Suspended partners cannot log in — checked in backend + dev utilities
+- `django-axes`: 5 failed attempts → 15-minute lockout
+
+## `build_world()` test factory (from `accounts/factories.py`)
+
+```python
+world = build_world()
+# world.admin, world.stockist, world.stockist_user
+# world.wholesaler, world.wholesaler_user
+# world.supplier, world.supplier_user
+# world.shop_a, world.shop_a_user   (Distributor = "Marketplace")
+# world.shop_b, world.shop_b_user
+# world.customer_a (under shop_a), world.customer_b (under shop_b)
+# world.shared_product, world.shared_variant
+login_as(client, world.admin)
+```

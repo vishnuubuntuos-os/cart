@@ -1,63 +1,54 @@
 # 04b — Stock Flow
 
-## Stock counts per tier
+## Where stock lives
 
-| Tier | Table | Column |
-|------|-------|--------|
-| Supplier (source) | `ProductVariant` | `stock` / `blocked_stock` |
-| Stockist | `StockistInventory` | `quantity` / `blocked_quantity` |
-| Wholesaler (Distributor) | `WholesalerStock` | `quantity` / `blocked_quantity` |
-| Shop (Marketplace) | `DistributorStock` | FIFO batches via `DistributorStockBatch` |
+| Tier | Model / field | Free stock |
+|---|---|---|
+| Supplier | `ProductVariant.stock` | `available_stock` = `stock - blocked_stock` |
+| Stockist | `StockistInventory.quantity` | `free_quantity` = `quantity - blocked_quantity` |
+| Wholesaler | `WholesalerStock.quantity` | `free_quantity` = `quantity - blocked_quantity` |
+| Marketplace | `DistributorStock.quantity` (FIFO batches) | `quantity` (no block field) |
+| Loose (grams) | `StockistLooseStock`, `WholesalerLooseStock`, `DistributorLooseStock` | `free_grams` = `quantity_grams - blocked_grams` |
 
-Free stock = stock − blocked. `free_quantity` / `free_grams` are properties.
+## The stock rule (owner-approved)
 
-## The stock rule
+1. **Increase only via delivery.** Stock rises only when a restock request or
+   order is marked delivered. Exceptions: suppliers set their own stock freely;
+   shop own-product stock has a free "Set" control.
+2. **Manual edits only reduce.** A tier's save is rejected if the new value is
+   higher than current. Enforced at the view level.
+3. **Requests block immediately.** A pending request blocks packs/grams at the
+   tier above at creation time — not at delivery.
+4. **Two requests cannot take the same free packs.** The second is refused with
+   a "X free" message. See `stockist/supply_requests.py::RequestBlocked`.
+5. **Customer lines.** Only the customer can cancel or reduce a pending order.
+   Packs return to `OrderItem.stock_source`. Customer cannot increase quantity.
 
-Manual stock edits may only **reduce**. Stock only increases through a delivered
-restock request or order.
+## Nearest-first checkout (`orders/upstream_stock.py`)
 
-**Exceptions (sources — free both ways):**
-- Suppliers set their own stock freely.
-- A shop's own-product stock has a free "Set" control (the shop is its own source).
+Customer line is filled from the nearest tier covering the **whole** line:
 
-## Blocking
+```
+Shop stock → Wholesaler free stock → Stockist free stock → Supplier free stock
+```
 
-A restock request blocks packs at the supplying tier immediately:
-- Supplier → Stockist: `ProductVariant.blocked_stock ↑` via `stockist/supply_requests.py::create_supplier_request`.
-- Stockist → Wholesaler: `StockistInventory.blocked_quantity ↑` via `create_wholesaler_request`.
-- Wholesaler → Shop: `WholesalerStock.blocked_quantity ↑` via `distributors/shop_blocking.py`.
-
-Loose (grams) blocking mirrors packed: `StockistLooseStock.blocked_grams`,
-`WholesalerLooseStock.blocked_grams`. Functions: `block_loose` / `release_loose`.
-
-Rejecting a request releases its block. Shipping/delivering releases the block
-and lowers stock together.
-
-## Nearest-first checkout
-
-`orders/upstream_stock.py::pick_upper_tier(distributor, variant, quantity)`
-
-Order: Shop → Wholesaler → Stockist → Supplier. The first tier whose free stock
-covers the **whole line** is used. `consume_upper()` takes the packs; `return_upper()`
-puts them back on cancel or reduce.
-
-`OrderItem.stock_source` choices: `shop`, `wholesaler`, `stockist`, `supplier`.
+`pick_upper_tier(distributor, variant, quantity)` returns `'wholesaler'`,
+`'stockist'`, or `None` (falls to supplier path). `OrderItem.stock_source`
+records which tier gave the stock: `shop`, `wholesaler`, `stockist`, `supplier`.
 
 ## Auto-restock
 
-`stockist/management/commands/auto_restock.py` and `stockist/auto_restock.py`:
-- Triggers after manual reduce, after checkout, on settings save.
-- Files a restock **request** (never adds stock directly).
-- One open request per variant. Respects `auto_restock_max_price` and `auto_restock_exempt`.
+Triggers file a restock **request** — never add stock directly. One open request
+per variant per tier. Runs in `stockist/auto_restock.py` (`check_stockist`,
+`check_wholesaler`, `check_marketplace`). Guards: `auto_restock_max_price` and
+`auto_restock_exempt` per row. Add to cron: `0 6 * * *`.
 
-## No-buffer policy
+## Blocking helpers
 
-`Wholesaler.no_buffer_stock` field. When ON:
-- The Wholesaler keeps no stock and has no restock option.
-- Shop requests go straight to the Stockist.
-- Controlled by `products/bundle_chain.py::routes_via_wholesaler()`.
-
-## FIFO
-
-Shop stock is consumed batch-first by `consume_stock_fifo(distributor, variant, qty_needed)`.
-Loose stock uses `select_for_update()` before deducting.
+| Function | File | What it does |
+|---|---|---|
+| `create_supplier_request()` | `stockist/supply_requests.py` | Blocks `ProductVariant.blocked_stock` |
+| `create_wholesaler_request()` | `stockist/supply_requests.py` | Blocks `StockistInventory.blocked_quantity` |
+| `block_for_shop_request()` | `distributors/shop_blocking.py` | Blocks `WholesalerStock.blocked_quantity` or `WholesalerLooseStock.blocked_grams` |
+| `release_shop_request_block()` | `distributors/shop_blocking.py` | Releases the block on forward or fill |
+| `return_item_stock()` | `orders/stock_return.py` | Returns packs to `stock_source` tier on customer cancel/reduce |

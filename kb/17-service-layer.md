@@ -1,79 +1,81 @@
-# 17 — Service Layer
+# 17 — Service Layer & Stock Helpers
 
-Key service modules outside of views and models.
-
-## distributors/services.py — Stale prices
-
-Fired when a supplier edits a variant's selling price.
+## `distributors/services.py`
 
 ```python
-from distributors.services import mark_distributor_prices_stale, apply_max_percent_cap
+mark_distributor_prices_stale(variant_id, new_supplier_price=None)
+# → Sets price_stale=True on all DistributorVariantPrice rows for a variant.
+# → Called automatically by ProductVariant.save() when price changes.
+# → Returns {'updated_count': N}
 
-result = mark_distributor_prices_stale(variant_id, new_supplier_price=variant.selling_price)
-# result = {'updated_count': N, 'variant_id': ...}
-
-clamped = apply_max_percent_cap(base_price, candidate_price, cap_percent=10)
+apply_max_percent_cap(base_price, candidate_price, cap_percent=None)
+# → Clamps candidate_price to base * (1 + cap/100). Returns candidate if cap=None or <=0.
 ```
 
-`clear_stale_flag_on_repricing(dvp, force=False)` — clears the stale flag when
-a Distributor confirms the new price. Runs a 5% minimum-margin check unless
-`force=True`. `DistributorVariantPrice` fields: `price_stale`, `stale_marked_at`,
-`new_supplier_price`.
-
-## distributors/shop_blocking.py — Wholesaler → Shop blocking
+## `stockist/supply_requests.py`
 
 ```python
-from distributors.shop_blocking import block_for_shop_request, release_shop_request_block
+create_supplier_request(stockist, variant, quantity, note='', loose_supply=False)
+# → Blocks ProductVariant.blocked_stock += quantity (select_for_update)
+# → Raises RequestBlocked(available, label) if quantity > available_stock
 
-block_for_shop_request(req)      # blocks WholesalerStock or WholesalerLooseStock
-release_shop_request_block(req)  # releases when Distributor fills or forwards
+create_wholesaler_request(wholesaler, stockist, variant, quantity, **fields)
+# → Blocks StockistInventory.blocked_quantity += quantity
+# → Raises RequestBlocked if quantity > free_quantity
 ```
 
-`RestockRequest.wholesaler_blocked` flag tracks the block.
-Covers packs (`WholesalerStock.blocked_quantity`) and loose grams
-(`WholesalerLooseStock.blocked_grams`).
+`RequestBlocked` is a `ValueError` subclass with `.available` and `.label` attrs.
 
-## orders/upstream_stock.py — Nearest-first checkout
+## `distributors/shop_blocking.py`
 
 ```python
-from orders.upstream_stock import pick_upper_tier, consume_upper, return_upper, tier_free, chain_free_for
+block_for_shop_request(req)
+# → Called when a shop RestockRequest reaches status 'awaiting_stock'
+# → Packs: WholesalerStock.blocked_quantity += quantity_requested
+# → Loose: WholesalerLooseStock.blocked_grams += loose_grams
+# → Sets RestockRequest.wholesaler_blocked = True
+# → Returns False if wholesaler has no free stock (request stays unblocked)
 
-pick_upper_tier(distributor, variant, quantity)   # → 'wholesaler', 'stockist', or None
-consume_upper(tier, distributor, variant, qty)    # take packs at checkout
-return_upper(tier, distributor, variant, qty)     # return on cancel/reduce
-tier_free(distributor, variant, 'wholesaler')     # free packs at one tier
-chain_free_for(distributor, variant)              # total free above shop
+release_shop_request_block(req)
+# → Reverses the block. Called on fill from stock OR on forward to stockist.
 ```
 
-## orders/stock_return.py — Return stock to source
+## `orders/upstream_stock.py`
 
 ```python
-from orders.stock_return import return_item_stock
+pick_upper_tier(distributor, variant, quantity)
+# → Returns 'wholesaler', 'stockist', or None (use supplier path)
+# → 'wholesaler' wins if wholesaler.free_quantity >= quantity
+# → 'stockist' wins if stockist.free_quantity >= quantity
+
+tier_free(distributor, variant, tier)
+# → Returns free packs at 'wholesaler' or 'stockist' tier
+
+consume_upper(distributor, variant, quantity, tier)
+# → Deducts from WholesalerStock or StockistInventory
+
+return_upper(tier, distributor, variant, quantity)
+# → Returns packs to wholesaler or stockist on customer cancel/reduce
+```
+
+## `orders/stock_return.py`
+
+```python
 return_item_stock(order, item, quantity)
+# → Routes return by item.stock_source:
+#   'wholesaler' / 'stockist' → return_upper()
+#   'shop' → creates a new DistributorStockBatch (FIFO)
+#   'supplier' → increments ProductVariant.stock (or master_stock_grams for loose)
 ```
 
-Routes by `item.stock_source`:
-- `'shop'` → `DistributorStock` / `DistributorStockBatch`
-- `'wholesaler'` or `'stockist'` → `return_upper(tier, ...)`
-- `'supplier'` → `ProductVariant.stock ↑` (or `master_stock_grams` for loose)
+## `products/bundle_chain.py`
 
-Logs via `act.stock(f'returned_to_{item.stock_source}', ...)`.
+```python
+tier_code(entity)        # → 'supplier', 'stockist', 'wholesaler', 'marketplace'
+effective_seller(buyer)  # → the entity that sells to buyer (skips no-buffer distributors)
+rule_mode(seller, product)  # → 'singles', 'bundle_only', or 'forward'
+required_multiple(buyer, product)  # → int, the bundle step size buyer must order in
+routes_via_wholesaler(distributor)  # → True if shop requests wait at the Distributor
+```
 
-## stockist/supply_requests.py — Restock requests with blocking
-
-| Function | Purpose |
-|----------|---------|
-| `create_supplier_request(stockist, variant, qty)` | Blocks `ProductVariant.blocked_stock` |
-| `create_wholesaler_request(wholesaler, stockist, variant, qty)` | Blocks `StockistInventory.blocked_quantity` |
-| `release_supplier_block(variant_pk, qty)` | Releases block on reject or ship |
-| `release_wholesaler_block(stockist, variant_pk, qty)` | Releases block on reject or deliver |
-| `block_loose(stockist, product, grams)` | Blocks `StockistLooseStock.blocked_grams` |
-| `release_loose(stockist, product, grams)` | Releases loose block |
-
-Each `create_*` raises `RequestBlocked(available, label)` when free stock is short.
-
-## products/stock_display.py
-
-`attach_downstream_stock(products_qs, stockist, wholesaler=None, distributor=None)`
-annotates a queryset with downstream stock counts for the suspended-supplier
-cascade and admin stock views. Bundle chain: `products/bundle_chain.py`. See `kb/10`.
+Rule priority: product row → supplier row → global row → default `singles`.

@@ -1,79 +1,49 @@
-# 19 — Rewards and Wallet
+# 19 — Rewards & Wallet
 
-Two separate systems. They never mix.
+## The critical difference
 
-## Reward Points
+| | Reward Points | Rental Wallet |
+|---|---|---|
+| What | Points (1 pt = ₹1) | Real money (₹) |
+| Loaded by | Auto on delivery + manual by shop | Customer paying shop cash |
+| Spent on | Order discounts at checkout | Renting equipment |
+| App | `distributors/reward_models.py` + `rewards.py` | `rentals/models.py` + `services.py` |
+| Model | `RewardPoints` | `Wallet` |
+| **Mix?** | **Never** | **Never** |
 
-**Files:** `distributors/reward_models.py`, `distributors/rewards.py`
+Both are per (customer, shop) — a customer's points/wallet in shop A are
+invisible in shop B.
 
-### Models
+## Reward points (`distributors/`)
 
-| Model | Purpose |
-|-------|---------|
-| `RewardConfig` | Per distributor (shop). Config for the points programme. |
-| `RewardPoints` | Per (customer, distributor). Running balance. |
-| `RewardTransaction` | Ledger entry for every change. |
+**Config per shop** (`RewardConfig`):
+- `is_enabled` — master on/off
+- `points_earn_percent` — % of distributor margin auto-given on delivery
+- `min_points_to_redeem` — minimum balance before checkout redemption
+- `max_redeem_percent` — max % of order payable with points
+- `welcome_bonus_enabled` / `welcome_bonus_points`
 
-**RewardConfig fields:**
-- `is_enabled` — master on/off per shop
-- `points_earn_percent` — % of distributor margin auto-granted on delivery
-- `min_points_to_redeem` — minimum balance before redeem is allowed
-- `max_redeem_percent` — maximum % of order value payable with points
-- `welcome_bonus_enabled`, `welcome_bonus_points` — new customer bonus
+**Balance** (`RewardPoints`): `balance`, `total_earned`, `total_redeemed`.
 
-**RewardPoints fields:** `balance`, `total_earned`, `total_redeemed`.
+**Transactions** (`RewardTransaction`): `allocated`, `redeemed`, `adjusted`.
 
-**RewardTransaction.transaction_type:** `allocated`, `redeemed`, `adjusted`.
-
-1 point = ₹1. Per-shop isolation: a customer's points in shop A are invisible
-in shop B.
-
-### Helpers (`distributors/rewards.py`)
-
+**Key functions** (`distributors/rewards.py`):
 ```python
-from distributors.rewards import earn_points, allocate_points, redeem_points, get_balance
-
-earn_points(order)                      # auto-called on delivery
-allocate_points(distributor, customer, points, order=None, note='')
-redeem_points(customer, distributor, points, order=None)  # returns ₹ discount
-get_balance(customer, distributor)      # returns RewardPoints instance
+earn_points(order)                          # auto-called on delivery
+allocate_points(distributor, customer, points, order, note)  # manual grant
+redeem_points(customer, distributor, points, order)          # at checkout → ₹ discount
+get_balance(customer, distributor)          # returns RewardPoints (creates if missing)
 ```
 
-## Rentals Wallet
+## Rental wallet (`rentals/`)
 
-**File:** `rentals/models.py`
+**Key functions** (`rentals/services.py`):
+```python
+wallet_balance(customer, distributor)       # → Decimal
+credit_wallet(customer, distributor, amount, kind, note, by, booking)
+debit_wallet(customer, distributor, amount, kind, note, by, booking)
+# Both use select_for_update(); debit raises ValueError if balance short
+```
 
-Real money loaded by the customer paying the shop cash. Spent on rent.
-**Never mix with reward points.**
-
-### Models
-
-| Model | Purpose |
-|-------|---------|
-| `Wallet` | Per (customer, distributor). `balance` in ₹. |
-| `WalletTransaction` | Auditable ledger entry. |
-
-**WalletTransaction.kind choices:**
-- `load` — cash paid to shop, wallet credited
-- `rent_pay` — customer pays rent from wallet
-- `shop_pay` — shop order paid from wallet
-- `rent_earn` — owner earns rent
-- `refund` — refund on reject/cancel-before-start
-- `damage` — damage/loss charge to renter
-- `adjust` — manual adjustment
-
-### Zero commission rule
-
-- Customer-owned item → full rent goes to owner's wallet.
-- Shop-owned item → no wallet transfer; shop redeems directly.
-- Distributor-owned item → amount recorded, settled offline.
-
-## Comparison
-
-| Property | Reward Points | Wallet |
-|---------|--------------|--------|
-| Unit | Points (1 pt = ₹1) | Real money (₹) |
-| Source | Auto on delivery + manual | Cash paid to shop |
-| Use | Discount on orders | Rent payments |
-| Isolation | Per (customer, shop) | Per (customer, shop) |
-| Model | `RewardPoints` | `Wallet` |
+**Transaction kinds** (`WalletTransaction.kind`):
+`load`, `rent_pay`, `shop_pay`, `rent_earn`, `refund`, `damage`, `adjust`

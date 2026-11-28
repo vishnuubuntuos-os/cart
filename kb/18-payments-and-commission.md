@@ -1,60 +1,54 @@
-# 18 — Payments and Commission
+# 18 — Payments, Commission & Procurement
 
-## CommissionRule model (`payments/models.py`)
+## Payment flow (COD only)
 
-Flexible platform commission. Rules evaluated in priority order:
+New orders use COD (`payment_method='cod'`). Legacy `upi`/`card` values exist
+for old rows but are never created.
 
-| `rule_type` | Applies to | Rate field |
-|-------------|-----------|-----------|
-| `overall` | Global default | `rate` (%) |
-| `supplier` | One supplier | `rate` (%) |
-| `product` | One product, flat % | `rate` (%) |
-| `product_price` | One product, ₹ amount | `fixed_amount` |
-| `product_weight` | One product, ₹/unit | `fixed_amount` |
+- `Payment` — one per order. `amount_collected` accumulates across delivery batches.
+  When `amount_collected >= amount` → status flips to `paid`.
+- `PaymentInstalment` — one per delivery batch. Records which items were delivered
+  and how much cash was collected. Items link back via `OrderItem.delivery_instalment`.
+
+## Commission rules (`payments/models.py`)
 
 ```python
-from payments.models import resolve_commission
-
-rate, fixed, rule_type = resolve_commission(product, supplier, selling_price)
-# Priority: product > supplier > overall
-# Returns (0, None, 'no_rule') when nothing is configured.
+resolve_commission(product, supplier, selling_price)
+# Returns (rate_percent, fixed_amount, rule_type_used)
+# Priority: product > supplier > overall > no_rule (returns 0, None, 'no_rule')
 ```
 
-## Payment model
+| `CommissionRule.rule_type` | Basis |
+|---|---|
+| `overall` | Global default % |
+| `supplier` | Per-supplier % |
+| `product` | Per-product flat % |
+| `product_price` | Per-product fixed ₹ amount |
+| `product_weight` | Per-product fixed ₹ per unit weight |
 
-`Payment.METHOD_CHOICES`: `cod` (active), `upi` (legacy), `card` (legacy).
-New orders are always COD.
+## Settlements (`RoleSettlement`)
 
-`Payment.STATUS_CHOICES`: `pending`, `partially_collected`, `collected`, `settled`.
+Auto-created on delivery/payment. Two stages:
 
-## RoleSettlement model
+| `stage` | Who pays whom |
+|---|---|
+| `distributor_to_stockist` | Shop pays Stockist |
+| `stockist_to_supplier` | Stockist pays Supplier |
 
-Auto-created on delivery/payment with exact math between adjacent tiers:
-shop → stockist, stockist → supplier. Surfaced in the **Payments Center**
-(`/payments/center/`).
+Status cycle: `pending → submitted → confirmed` (or `disputed → cancelled`).
 
-## Procurement — Stockist ↔ Supplier (`stockist/procurement_models.py`)
+## Procurement (Stockist ↔ Supplier, `stockist/procurement_models.py`)
 
-Entirely independent of customer orders. Flow:
-1. Stockist creates a `ProcurementInvoice` when buying stock from a supplier.
-2. Records a `ProcurementPayment` when paying.
-3. `auto_allocate()` distributes payment FIFO across unpaid invoices.
-4. Overpayment → `StockistSupplierAccount.excess_credit` (applied to next invoice).
+Tracks what the Stockist owes the Supplier — independent of customer orders.
 
-Key models:
+- `StockistSupplierAccount` — running totals per (stockist, supplier): `total_invoiced`, `total_paid`, `balance_due`, `excess_credit`.
+- `ProcurementInvoice` — one invoice per stock purchase.
+- `ProcurementPayment` — one payment record (can cover multiple invoices).
+- `auto_allocate()` — FIFO allocation of a payment across unpaid invoices. Overpayment → `excess_credit` applied to next invoice automatically.
+- `refresh_from_invoices()` — recomputes totals from scratch (use after bulk changes).
 
-| Model | Purpose |
-|-------|---------|
-| `StockistSupplierAccount` | Running balance per stockist+supplier pair |
-| `ProcurementInvoice` | One purchase invoice. Status: `open`, `partial`, `paid`, `cancelled` |
-| `ProcurementPayment` | One payment record |
-| `ProcurementPaymentAllocation` | FIFO split of a payment across invoices |
+## Delivery API (DRF, `delivery/`)
 
-`StockistSupplierAccount.refresh_from_invoices()` — recomputes totals from scratch.
-
-## Settlements
-
-Settlements are auto-created on delivery/payment with exact math. The Payments
-Center (`/payments/center/`) shows active settlements and a "Completed Settlements"
-section. The old standalone Settlement History page was merged here and must not
-be reintroduced.
+- `OrderSerializer` — id, customer_name, total_amount, status, address, phone, notes, created_at.
+- `OrderStatusUpdateSerializer` — status field only.
+- Auth: Token or Session. Default permission: `IsAuthenticated`.

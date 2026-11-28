@@ -1,67 +1,60 @@
 # 05 — Features Catalogue
 
-## Shop own-products
+## Shop own-products (`/distributor/my-products/`)
 
-`/distributor/my-products/` — a shop adds its own goods, fully isolated from the
-supply chain.
-
+A shop lists its own goods — fully isolated from the supply chain.
 - `Product.owner_enterprise` FK marks ownership.
-- `Product.objects` (default) hides them from everyone else; `Product.all_objects`
-  is the escape hatch for the owning shop.
-- Each shop gets a hidden in-house `Supplier` row (`is_house_account=True`) —
-  data holder only, never a login.
-- No supply chain: the price the shop types is the customer price. Never call
-  `get_stockist_price` for own-products.
+- `Product.objects` hides them from all upstream surfaces.
+- Each shop gets a hidden `Supplier` row (`is_house_account=True`) — data holder only, never a login.
+- Price typed = customer price. No floor, no stockist charge, no Wholesaler margin.
 
-## Rentals (`rentals` app)
+## Supplier model notes
 
-Rentable equipment inside each shop. Master switch: `SiteSettings.rentals_enabled`.
-Off → all rent pages redirect home. In-flight bookings remain closeable.
+- `Supplier.objects` = real suppliers only (`is_house_account=False`). `Supplier.all_objects` includes house accounts.
+- Status: `approved` or `suspended` only — never `active`.
+- `use_global_shipment_mode` / `default_shipment_mode` overrides per-product shipment mode when on.
+- `effective_shipment_mode(product)` and `effective_shipment_target(product)` are the resolution methods.
 
-- `Wallet` per (customer, distributor): real money (not reward points).
-- `WalletTransaction.kind`: `load`, `rent_pay`, `shop_pay`, `rent_earn`, `refund`,
-  `damage`, `adjust`.
-- `RentalItem.owner_kind`: `shop`, `customer`, `distributor`.
-- Day-granularity slots; per-unit calendar; no overbooking beyond quantity.
-- Zero commission for customer-owned items. Shop-owned items redeemed directly.
-- Lifecycle via `rentals/services.py::transition_booking(booking, action)`.
-  States: `requested → confirmed → completed`. Side states: `rejected`, `cancelled`.
-- `rentals/management/commands/settle_rentals.py` processes outstanding settlements.
+## Rent feature (app `rentals`)
 
-## Reward points
+Gated by `SiteSettings.rentals_enabled` (the ONLY global control).
+Off → all rent pages redirect home. In-flight bookings stay closeable.
 
-`distributors/reward_models.py` / `distributors/rewards.py`
+- Publishers: shop (live immediately), customer or Wholesaler (need shop approval).
+- `RentalItem.owner_kind`: `shop`, `customer`, or `distributor`.
+- Lifecycle: `rentals.services.transition_booking(booking, action)`.
+- Wallet = **real money** per (customer, shop). Loaded by paying the shop cash.
+  **Not reward points.** `credit_wallet()` / `debit_wallet()` in `rentals/services.py`.
+- Zero commission: customer item → full rent to owner wallet. Shop item → redeemed. Wholesaler → recorded, settled offline.
 
-- `RewardConfig` per distributor: `points_earn_percent`, `min_points_to_redeem`,
-  `max_redeem_percent`, `welcome_bonus_enabled`, `welcome_bonus_points`.
-- `RewardPoints` per (customer, distributor): `balance`, `total_earned`, `total_redeemed`.
-- `RewardTransaction.transaction_type`: `allocated`, `redeemed`, `adjusted`.
-- 1 pt = ₹1. Auto-granted as % of distributor margin on delivery. Manual adjustments
-  by the shop.
-- Per-shop isolation: points in shop A are invisible in shop B.
-- **Entirely separate from the rentals Wallet.**
+## Reward points (app `distributors`)
 
-## Direct supply
+- 1 pt = ₹1. Per (customer, shop). Configured via `RewardConfig` per shop.
+- `RewardConfig` fields: `points_earn_percent`, `min_points_to_redeem`, `max_redeem_percent`, `welcome_bonus_enabled`, `welcome_bonus_points`.
+- Auto-grant on delivery via `distributors.rewards.earn_points(order)`.
+- Manual allocation via `allocate_points(distributor, customer, points)`.
+- Redeem at checkout via `redeem_points(customer, distributor, points)`.
+- **Completely separate from rental Wallet** — the two never mix.
 
-`Product.direct_supply=True` — stockist and Distributor earn nothing. Controlled
-by the stockist at `/stockist/direct-supply/`. See `04a-pricing-pipeline.md`.
+## Delivery zones
 
-## Bundle supply chain
+`DeliveryZone` per shop: name, charge, free-delivery threshold, pincodes.
+`CustomerZone` assigns a customer to a zone. If no zone, shop default charge applies.
 
-Each tier (stockist, Wholesaler) has global / supplier / product bundle settings.
-See `10-bundle-supply-chain.md` for the full rules and code locations.
+## Support tickets (app `support`)
 
-## Admin panel
+`Ticket` model: type (`bug`/`suggestion`/`other`), priority, status cycle
+(`open→in_progress→resolved→closed`). Submitted by suppliers and distributors.
 
-Custom sidebar at `/admin-panel/`. Features:
-- Soft-delete / restore / purge for users, suppliers, stockists, Distributors.
-- Bulk actions on the Customers page (Enable, Disable, Delete, Assign marketplace).
-- `SiteSettings` singleton (brand, tagline, rentals switch, demo settings,
-  `account_hard_delete_after_days`).
+## Transactions audit trail (app `transactions`)
 
-## Removed features — do not reintroduce
+Event log models: `ProductTransaction`, `RoleTransaction`, `OrderTransaction`,
+`OrderItemTransaction`, `VariantTransaction`. All reference the actor and
+carry `old_value` / `new_value` JSON. Separate from `activity.log`.
 
-- Supplier Earnings page (merged into Payments Center).
-- Standalone Settlement History page (merged into Payments Center).
-- Telegram bot feature.
-- Multi-role accounts.
+## Removed features — never reintroduce
+
+- Supplier Earnings page (merged into Payments Center)
+- Standalone Settlement History page (merged into Payments Center)
+- Telegram bot
+- Multi-role accounts
