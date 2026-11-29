@@ -1,8 +1,12 @@
 """
 Run this once to create the admin user and seed initial categories:
-  python setup_data.py
+  python3 scripts/setup_data.py
 """
 import os
+import sys
+from pathlib import Path
+# Allow running from project root or from scripts/ subdirectory
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import django
 
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'lakrish_mart.settings')

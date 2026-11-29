@@ -13,9 +13,9 @@ Name convention for manual DB snapshots: `db.sqlite3.bak-before-{label}-{timesta
 ## Seed scripts (run order for a fresh DB)
 
 ```bash
-python3 setup_data.py        # 1. Admin user + SiteSettings
-python3 seed_products.py     # 2. Categories, suppliers, products, variants
-python3 seed_distributors.py # 3. Stockist, wholesaler, shops, customers
+python3 scripts/setup_data.py        # 1. Admin user + SiteSettings
+python3 scripts/seed_products.py     # 2. Categories, suppliers, products, variants
+python3 scripts/seed_distributors.py # 3. Stockist, wholesaler, shops, customers
 ```
 
 Destructive demo-only seeds (`scripts/minimal_seed.py`, `scripts/mass_seed_scale.py`)

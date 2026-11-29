@@ -1,10 +1,16 @@
 """
 Compiles .po files to .mo files.
 Uses Babel to parse .po, then writes a clean .mo with proper UTF-8 header.
-Run: python compile_messages.py
+Run: python3 scripts/compile_messages.py
 """
 import os
+import sys
 import struct
+from pathlib import Path
+
+# Allow running from project root or from scripts/ subdirectory
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
 from babel.messages.pofile import read_po
 
 
@@ -63,7 +69,7 @@ def write_mo(fileobj, catalog):
         fileobj.write(vb + b'\x00')
 
 
-base = 'locale'
+base = str(PROJECT_ROOT / 'locale')
 for lang in ['ta', 'te', 'kn', 'hi', 'fr']:
     po_path = os.path.join(base, lang, 'LC_MESSAGES', 'django.po')
     mo_path = os.path.join(base, lang, 'LC_MESSAGES', 'django.mo')

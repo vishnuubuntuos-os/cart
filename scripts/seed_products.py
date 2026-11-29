@@ -1,9 +1,10 @@
 """
 Seeds sample suppliers, products with variants, and a global commission rule.
-Run: python seed_products.py
+Run: python3 scripts/seed_products.py
 """
-import os, django, urllib.request
+import os, sys, django, urllib.request
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'lakrish_mart.settings')
 django.setup()
 

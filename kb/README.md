@@ -74,6 +74,7 @@ Structured reference for the project. Start here. Each article is under 80 lines
 | `_backup/qodo_config/` | Qodo AI tool config (old machine) |
 | `_backup/old_logs/` | Audit reports and SKU reissue CSVs from Oct–Nov 2026 |
 | `_backup/diagnostic_scripts/` | `check_transactions.py`, `check_dupes.py`, `compile_messages.py` |
+| `_backup/old_html_docs/` | `endpoint_galaxy.html`, `how_it_works.html`, `project_checklist.html`, `supplier_options_checklist.html` — moved from root Nov 2026. **Delete after 2027-01-01** if not needed. |
 | `_backup/stock_sheet_preview.xlsx` | Sample Excel stock sheet output |
 
 Permanently deleted (not recoverable): 14 `db.sqlite3.bak-*` files (~134 MB),

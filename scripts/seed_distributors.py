@@ -1,8 +1,10 @@
 """
 Creates 3 distributors with customers and links products + prices.
-Run: python seed_distributors.py
+Run: python3 scripts/seed_distributors.py
 """
-import os, django
+import os, sys, django
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'lakrish_mart.settings')
 django.setup()
 

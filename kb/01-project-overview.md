@@ -36,7 +36,7 @@ Dev admin login: `9000000005` / `admin123`.
 |------|---------|
 | `manage.py` | Django entry point |
 | `backup.py` | One-command full-project backup (DB + media + .env) |
-| `seed_products.py`, `seed_distributors.py`, `setup_data.py` | Seed data |
+| `scripts/seed_products.py`, `scripts/seed_distributors.py`, `scripts/setup_data.py` | Seed data |
 | `scripts/` | Seeding + smoke-audit + reporting helpers |
 | `lakrish_mart/ui_config.py` | `DEFAULT_BRAND_NAME`, `THEME_PRESET_COLORS`, sidebar item config |
 | `lakrish_mart/codegen.py` | `unique_code()`, `initials_code()`, `alnum()` for SKU/code generation |
